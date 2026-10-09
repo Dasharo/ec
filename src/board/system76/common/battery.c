@@ -2,6 +2,7 @@
 
 #include <board/battery.h>
 #include <board/options.h>
+#include <board/power.h>
 #include <board/smbus.h>
 #include <common/debug.h>
 #include <common/macro.h>
@@ -237,5 +238,8 @@ void battery_event(void) {
     TRACE("BAT %d mV %d mA %d dK\n", battery_info.voltage, battery_info.current, battery_info.temp);
 
     battery_temp_gate_update();
+    // Battery charge or the boost option may have changed
+    power_bat_boost_update();
+
     battery_charger_event();
 }

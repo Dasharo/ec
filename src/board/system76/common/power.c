@@ -422,6 +422,42 @@ void power_off(void) {
     power_sequence(is_standby_power_needed() ? POWER_STATE_G3_AOU : POWER_STATE_G3);
 }
 
+// Battery boost lets the battery supplement the adapter under load. Below the
+// charge floor it is disabled, so the pack is not drained while plugged in.
+#ifndef POWER_BAT_BOOST_MIN_CHARGE
+#define POWER_BAT_BOOST_MIN_CHARGE 20
+#endif
+// Charge above the floor needed to enable boost again, avoids flapping
+#define POWER_BAT_BOOST_HYSTERESIS 5
+
+static bool bat_boost_active = false;
+
+// Update boost state from the user option and battery charge, true if it changed
+static bool bat_boost_evaluate(void) {
+    bool allowed = false;
+
+    if (options_get(OPT_ALLOW_BAT_BOOST)) {
+        uint16_t floor = POWER_BAT_BOOST_MIN_CHARGE;
+        if (!bat_boost_active)
+            floor += POWER_BAT_BOOST_HYSTERESIS;
+        // Charge is 0 when the battery cannot be read, which keeps boost off
+        allowed = battery_info.charge >= floor;
+    }
+
+    if (allowed == bat_boost_active)
+        return false;
+
+    bat_boost_active = allowed;
+    DEBUG("Battery boost %s\n", allowed ? "on" : "off");
+    return true;
+}
+
+// Re-apply limits when battery boost was turned on or off
+void power_bat_boost_update(void) {
+    if (bat_boost_evaluate() && !gpio_get(&ACIN_N))
+        power_apply_limit(true);
+}
+
 void power_apply_limit(bool ac) {
     uint32_t supply_watts = 0;
     uint32_t watts = 0;
@@ -430,20 +466,22 @@ void power_apply_limit(bool ac) {
     if (!peci_available()) {
         DEBUG("PECI not yet available, skip PL\n");
     } else {
+        bat_boost_evaluate();
+
         if (ac) {
             supply_watts = (uint32_t)battery_charger_input_current_ma *
                 (uint32_t)battery_charger_input_voltage_v / 1000;
             DEBUG("%llu W supply detected\n", supply_watts);
         }
 
-        if (!ac || !supply_watts || options_get(OPT_ALLOW_BAT_BOOST)) {
+        if (!ac || !supply_watts || bat_boost_active) {
             supply_watts += POWER_LIMIT_DC;
         }
 
         DEBUG(
             "PECI PL: %llu watts available from %s\n",
             supply_watts,
-            ac ? options_get(OPT_ALLOW_BAT_BOOST) ? "AC + DC" : "AC" : "DC"
+            ac ? bat_boost_active ? "AC + DC" : "AC" : "DC"
         );
 
 #if POWER_LIMIT_PSYS_ENABLE

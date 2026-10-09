@@ -34,6 +34,7 @@ void power_on(void);
 void power_off(void);
 void power_cpu_reset(void);
 void power_apply_limit(bool ac);
+void power_bat_boost_update(void);
 
 void power_event(void);
 
