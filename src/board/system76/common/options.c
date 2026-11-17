@@ -28,6 +28,46 @@ const uint32_t OPTIONS_ADDR = 0x1F800;
 // Signature is the size of the config
 const uint16_t OPTIONS_SIGNATURE = sizeof(OPTIONS);
 
+uint8_t options_get_default(uint16_t index) {
+    if (index < NUM_OPTIONS)
+        return DEFAULT_OPTIONS[index];
+    return 0;
+}
+
+/**
+ * Check whether a value is in range for an option. Options without known
+ * bounds accept any value.
+ */
+bool options_valid(uint16_t index, uint8_t value) {
+    switch (index) {
+    case OPT_BAT_THRESHOLD_START:
+        return value <= 100;
+    case OPT_BAT_THRESHOLD_STOP:
+        // A stop threshold of 0 would never charge
+        return value >= 1 && value <= 100;
+    default:
+        return index < NUM_OPTIONS;
+    }
+}
+
+/**
+ * Replace stored option values that are out of range with their defaults, so
+ * a stale or corrupt config cannot take effect. Only the RAM copy is changed.
+ */
+static void options_sanitize(void) {
+    for (uint8_t opt = 0; opt < NUM_OPTIONS; opt++) {
+        if (!options_valid(opt, OPTIONS[opt])) {
+            WARN(
+                "OPTION %x invalid value %x, using default %x\n",
+                (int)opt,
+                (int)OPTIONS[opt],
+                (int)DEFAULT_OPTIONS[opt]
+            );
+            OPTIONS[opt] = DEFAULT_OPTIONS[opt];
+        }
+    }
+}
+
 void options_reset(void) {
     for (uint8_t opt = 0; opt < NUM_OPTIONS; opt++) {
         OPTIONS[opt] = DEFAULT_OPTIONS[opt];
@@ -56,6 +96,7 @@ void options_init(void) {
     if (!options_load_config()) {
         options_reset();
     }
+    options_sanitize();
 }
 
 static bool options_changed(void) {
@@ -105,7 +146,7 @@ uint8_t options_get(uint16_t index) {
 }
 
 bool options_set(uint16_t index, uint8_t value) {
-    if (index < NUM_OPTIONS) {
+    if (index < NUM_OPTIONS && options_valid(index, value)) {
         TRACE("OPTION %x WRITE %x\n", index, value);
         OPTIONS[index] = value;
         return options_save_config();

@@ -14,6 +14,10 @@ void options_reset(void);
 uint8_t options_get(uint16_t index);
 // Set an option
 bool options_set(uint16_t index, uint8_t value);
+// Get the default value of an option
+uint8_t options_get_default(uint16_t index);
+// Check whether a value is valid for an option
+bool options_valid(uint16_t index, uint8_t value);
 
 enum {
     OPT_POWER_ON_AC = 0,
