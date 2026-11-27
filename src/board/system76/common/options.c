@@ -34,6 +34,9 @@ uint8_t options_get_default(uint16_t index) {
     return 0;
 }
 
+// Start threshold value that disables the start threshold
+#define BAT_THRESHOLD_START_DISABLED 0
+
 /**
  * Check whether a value is in range for an option. Options without known
  * bounds accept any value.
@@ -43,7 +46,7 @@ bool options_valid(uint16_t index, uint8_t value) {
     case OPT_BAT_THRESHOLD_START:
         return value <= 100;
     case OPT_BAT_THRESHOLD_STOP:
-        // A stop threshold of 0 would never charge
+        // An end threshold of 0 would never charge
         return value >= 1 && value <= 100;
     default:
         return index < NUM_OPTIONS;
@@ -51,8 +54,25 @@ bool options_valid(uint16_t index, uint8_t value) {
 }
 
 /**
- * Replace stored option values that are out of range with their defaults, so
- * a stale or corrupt config cannot take effect. Only the RAM copy is changed.
+ * Check whether setting an option to a value keeps the options consistent
+ * with each other: the battery charging start threshold must stay below the
+ * end threshold, unless it is disabled.
+ */
+static bool options_consistent(uint16_t index, uint8_t value) {
+    uint8_t start = OPTIONS[OPT_BAT_THRESHOLD_START];
+    uint8_t end = OPTIONS[OPT_BAT_THRESHOLD_STOP];
+
+    if (index == OPT_BAT_THRESHOLD_START)
+        start = value;
+    else if (index == OPT_BAT_THRESHOLD_STOP)
+        end = value;
+
+    return start == BAT_THRESHOLD_START_DISABLED || start < end;
+}
+
+/**
+ * Replace stored option values that are invalid, e.g. from a stale or corrupt
+ * config, so they cannot take effect. Only the RAM copy is changed.
  */
 static void options_sanitize(void) {
     for (uint8_t opt = 0; opt < NUM_OPTIONS; opt++) {
@@ -65,6 +85,17 @@ static void options_sanitize(void) {
             );
             OPTIONS[opt] = DEFAULT_OPTIONS[opt];
         }
+    }
+
+    // Keep the end threshold, which limits the charge, and disable the start
+    // threshold instead of raising the end threshold to its default.
+    if (!options_consistent(OPT_BAT_THRESHOLD_START, OPTIONS[OPT_BAT_THRESHOLD_START])) {
+        WARN(
+            "OPTION battery start threshold %d not below end threshold %d, disabling it\n",
+            (int)OPTIONS[OPT_BAT_THRESHOLD_START],
+            (int)OPTIONS[OPT_BAT_THRESHOLD_STOP]
+        );
+        OPTIONS[OPT_BAT_THRESHOLD_START] = BAT_THRESHOLD_START_DISABLED;
     }
 }
 
@@ -146,7 +177,7 @@ uint8_t options_get(uint16_t index) {
 }
 
 bool options_set(uint16_t index, uint8_t value) {
-    if (index < NUM_OPTIONS && options_valid(index, value)) {
+    if (index < NUM_OPTIONS && options_valid(index, value) && options_consistent(index, value)) {
         TRACE("OPTION %x WRITE %x\n", index, value);
         OPTIONS[index] = value;
         return options_save_config();

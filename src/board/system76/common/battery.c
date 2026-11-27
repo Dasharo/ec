@@ -11,13 +11,13 @@ struct battery_info battery_info = { 0 };
 uint16_t battery_charger_input_current_ma = CHARGER_INPUT_CURRENT;
 uint16_t battery_charger_input_voltage_v = BATTERY_CHARGER_VOLTAGE_AC;
 
-// Start threshold value that disables it: charge whenever below the stop
-// threshold
+// Start threshold value that disables it: charge up to the end threshold, then
+// resume once the battery drops BATTERY_RECHARGE_HYSTERESIS below it
 #define BATTERY_START_DEFAULT 0
 
 /**
- * Stop threshold to apply. A stored value that is out of range, e.g. from a
- * stale or corrupt config, falls back to the default stop threshold, never to
+ * End threshold to apply. A stored value that is out of range, e.g. from a
+ * stale or corrupt config, falls back to the default end threshold, never to
  * full charge.
  */
 uint8_t battery_get_end_threshold(void) {
@@ -30,8 +30,8 @@ uint8_t battery_get_end_threshold(void) {
 
 /**
  * Start threshold to apply. A stored value that is out of range or not below
- * the stop threshold disables the start threshold, so charging is still
- * bounded by the stop threshold.
+ * the end threshold disables the start threshold, so charging is still
+ * bounded by the end threshold.
  */
 uint8_t battery_get_start_threshold(void) {
     uint8_t value = options_get(OPT_BAT_THRESHOLD_START);
@@ -41,21 +41,14 @@ uint8_t battery_get_start_threshold(void) {
     return value;
 }
 
+// The options layer rejects out-of-range values and a start threshold that is
+// not below the end threshold.
 bool battery_set_start_threshold(uint8_t value) {
-    if (!options_valid(OPT_BAT_THRESHOLD_START, value) || value >= battery_get_end_threshold())
-        return false;
-
-    options_set(OPT_BAT_THRESHOLD_START, value);
-    return true;
+    return options_set(OPT_BAT_THRESHOLD_START, value);
 }
 
 bool battery_set_end_threshold(uint8_t value) {
-    if (!options_valid(OPT_BAT_THRESHOLD_STOP, value) ||
-        value <= options_get(OPT_BAT_THRESHOLD_START))
-        return false;
-
-    options_set(OPT_BAT_THRESHOLD_STOP, value);
-    return true;
+    return options_set(OPT_BAT_THRESHOLD_STOP, value);
 }
 
 /**
